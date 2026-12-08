@@ -77,6 +77,15 @@ def main(cfg):
 
     # define model
     model = call(cfg.model, obs_radius=obs_radius).to(cfg.device)
+
+    actual_channels = dataset_example[0].x.size(1)
+    expected_channels = model.num_channels * model.stack_size
+    if actual_channels != expected_channels:
+        raise ValueError(
+            f"Dataset has {actual_channels} channels, "
+            f"but the model expects {expected_channels} "
+            f"(stack_size={model.stack_size})."
+        )
     print(summary(model, dataset_example[0].clone().to(cfg.device)))
     model = torch.compile(model)  # speed up
 
@@ -131,6 +140,7 @@ def main(cfg):
                         pyg_data = get_pyg_datalist_from_one_instance(
                             (all_observations, all_actions, all_terminated),
                             obs_radius=model.obs_radius,
+                            stack_size=model.stack_size,
                         )
                         pyg_dataset_oe.extend(pyg_data)
                         stats["oe/num_new_instances"] += 1

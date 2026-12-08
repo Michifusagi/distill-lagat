@@ -79,6 +79,7 @@ def get_pyg_data_from_observations(
     obs_radius: int,
     actions=None,
     cost_to_go_matrices: np.ndarray | None = None,
+    previous_observations=None
 ) -> np.ndarray:
     if cost_to_go_matrices is None:
         cost_to_go_matrices = get_cost_to_go_matrices(observations)
@@ -89,6 +90,15 @@ def get_pyg_data_from_observations(
         obs_radius=obs_radius,
         cost_to_go_matrices=cost_to_go_matrices,
     )
+
+    if previous_observations is not None:
+        previous_features = get_node_feature_from_observations(
+            observations=previous_observations,
+            obs_radius=obs_radius,
+            cost_to_go_matrices=cost_to_go_matrices,
+        )
+        node_features = np.concatenate([previous_features, node_features], axis=1)
+    
     node_features = torch.from_numpy(node_features).float()
 
     # communication graph
@@ -120,15 +130,27 @@ def get_pyg_data_from_observations(
 def get_pyg_datalist_from_one_instance(
     dataset_ins,
     obs_radius: int,
+    stack_size: int = 1,
 ) -> list[Data]:
+    if stack_size not in [1, 2]:
+        raise ValueError(f"stack_size must be 1 or 2, got {stack_size}")
+    
     observations_ins, actions_ins, _ = dataset_ins
     cost_to_go_matrices = get_cost_to_go_matrices(observations_ins[0])
-    params = dict(
-        obs_radius=obs_radius,
-        cost_to_go_matrices=cost_to_go_matrices,
-    )
-    pyg_data = [
-        get_pyg_data_from_observations(observations=o, actions=a, **params)
-        for o, a in zip(observations_ins, actions_ins)
-    ]
+
+    pyg_data = []
+    for t, (observations, actions) in enumerate(zip(observations_ins, actions_ins)):
+        previous_observations = None
+        if stack_size == 2:
+            previous_observations = observations_ins[max(0, t - 1)]
+
+        data = get_pyg_data_from_observations(
+            observations=observations,
+            obs_radius=obs_radius,
+            actions=actions,
+            cost_to_go_matrices=cost_to_go_matrices,
+            previous_observations=previous_observations
+        )
+        pyg_data.append(data)
+        
     return pyg_data

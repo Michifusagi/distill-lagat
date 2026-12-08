@@ -51,6 +51,9 @@ def run_neural_policy(
         env = AnimationMonitor(env)
 
     obs, infos = env.reset()
+    use_history = model.stack_size == 2
+    previous_observations = obs if use_history else None
+
     cost_to_go_matrices = get_cost_to_go_matrices(obs)
     params = dict(
         obs_radius=model.obs_radius,
@@ -63,12 +66,18 @@ def run_neural_policy(
 
     for _ in range(max_episodes):
         # sample action
-        data = get_pyg_data_from_observations(obs, **params).to(device)
+        data = get_pyg_data_from_observations(
+            obs, 
+            previous_observations=previous_observations,
+            **params,   
+        ).to(device)
         probs = F.softmax(model(data) / sampling_temperature, dim=-1).detach().cpu()
         actions = torch.multinomial(probs, num_samples=1).squeeze(-1).numpy()
 
         all_observations.append(obs)
         all_actions.append(actions)
+        if use_history:
+            previous_observations = obs
         obs, rewards, terminated, truncated, infos = env.step(actions)
         all_terminated.append(terminated)
 

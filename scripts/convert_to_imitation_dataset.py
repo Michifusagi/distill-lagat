@@ -55,7 +55,11 @@ def main(cfg):
             total_ins += len(raw_dataset)
 
             def worker(ins):
-                return get_pyg_datalist_from_one_instance(ins, obs_radius=obs_radius)
+                return get_pyg_datalist_from_one_instance(
+                    ins,
+                    obs_radius=obs_radius,
+                    stack_size=cfg.stack_size
+                )
 
             pyg_dataset_list = [
                 r

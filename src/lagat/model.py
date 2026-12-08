@@ -17,16 +17,19 @@ class GNNPlanner(nn.Module):
     num_decoder_layers: int = 2
     heads: int = 1
 
-    # should be aligned with observations
-    num_channels: int = 2
+    num_channels: int = 2  # channels per observation
     edge_dim: int = 3
     num_classes: int = 5
+    stack_size: int = 1
 
     def __post_init__(self) -> None:
         super().__init__()
+        if self.stack_size not in (1, 2):
+            raise ValueError(f"stack_size must be 1 or 2, got {self.stack_size}")
 
         # encoder
-        dim_first_layer = self.num_channels * (self.obs_radius * 2 + 1) ** 2
+        fov_size = self.obs_radius * 2 + 1
+        dim_first_layer = self.num_channels * self.stack_size * fov_size**2
         layers = [nn.Flatten(1)]
         for i in range(self.num_encoder_layers):
             layers.extend(

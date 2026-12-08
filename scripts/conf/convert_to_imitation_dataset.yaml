@@ -1,5 +1,6 @@
 dataset_dir: null
 n_jobs: 10
+stack_size: 1
 
 hydra:
   run:
