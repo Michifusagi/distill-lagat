@@ -1,5 +1,6 @@
 import os
 import pickle
+from copy import copy
 from loguru import logger
 from glob import glob
 
@@ -66,7 +67,15 @@ def main(cfg):
     # load dataset
     def load_file(fpath):
         with open(fpath, "rb") as f:
-            return pickle.load(f)
+            trajectories = pickle.load(f)
+        if any(
+            not isinstance(trajectory, list) or not trajectory
+            for trajectory in trajectories
+        ):
+            raise ValueError(
+                f"Expected nonempty trajectories in {fpath}. Reconvert the expert data."
+            )
+        return trajectories
 
     pyg_dataset_list = [
         r
@@ -82,26 +91,26 @@ def main(cfg):
     for d in pyg_dataset_list:
         pyg_dataset.extend(d)
 
-    logger.info(f"load {len(pyg_dataset)} configurations in total")
-    jit_trace_data = dict(
-        [
-            (k, pyg_dataset[0][k].clone().to("cpu"))
-            for k in ["x", "edge_index", "edge_attr"]
-        ]
-    )
+    if not pyg_dataset:
+        raise ValueError(f"No trajectories found in {dataset_dir}")
+    logger.info(f"load {len(pyg_dataset)} trajectories in total")
+    sample = pyg_dataset[0][0]
+    jit_trace_data = {
+        key: sample[key].clone().cpu() for key in ("x", "edge_index", "edge_attr")
+    }
 
-    obs_radius = (pyg_dataset[0].x.size(-1) - 1) // 2
+    obs_radius = (sample.x.size(-1) - 1) // 2
     logger.info(f"{obs_radius=}")
 
     # data loader preparation
     dataset_train, dataset_val = call(cfg.dataset_split, pyg_dataset)
     dataloader_train = call(cfg.dataloader, dataset_train)
-    dataloader_val = call(cfg.dataloader, dataset_val)
+    dataloader_val = call(cfg.dataloader, dataset_val, shuffle=False)
     logger.info(f"data size: train={len(dataset_train)}, val={len(dataset_val)}")
 
     # define model
     model = call(cfg.model, obs_radius=obs_radius).to(cfg.device)
-    print(summary(model, pyg_dataset[0].clone().to(cfg.device)))
+    print(summary(model, sample.clone().to(cfg.device)))
     model = torch.compile(model)  # speed up
 
     # learning metrics
@@ -110,7 +119,7 @@ def main(cfg):
 
     # data aggregation by online expert
     oe = cfg.online_evaluation
-    expert = instantiate(cfg.expert)
+    expert = instantiate(cfg.expert) if oe.use and oe.dataset_aggregation else None
     grid_config_generator = instantiate(cfg.grid_config)
     pyg_dataset_oe = []
 
@@ -121,33 +130,46 @@ def main(cfg):
     stats["success/best"] = 0
     stats["dataset_size/train"] = len(dataloader_train.dataset)
 
+    def evaluate_trajectory(trajectory):
+        hidden = None
+        step_losses = []
+        correct = 0
+        num_actions = 0
+        for step in trajectory:
+            # Keep the graph stored in the dataset on its original device.
+            data = copy(step).to(cfg.device)
+            logits, hidden = model(data, hidden)
+            step_losses.append(F.cross_entropy(logits, data.y))
+            correct += (logits.argmax(dim=-1) == data.y).sum()
+            num_actions += data.y.numel()
+        return torch.stack(step_losses).mean(), correct.item() / num_actions
+
     def step_train():
         model.train()
         losses, accuracies = [], []
-        for batch in tqdm(dataloader_train, desc="step_train", leave=False):
-            batch = batch.to(cfg.device)
-            logits = model(batch)
-            loss = F.cross_entropy(logits, batch.y)
-            acc = (torch.argmax(logits, dim=1) == batch.y).float().mean()
+        for trajectory in tqdm(dataloader_train, desc="step_train", leave=False):
             optimizer.zero_grad()
+            loss, acc = evaluate_trajectory(trajectory)
             loss.backward()
             optimizer.step()
+
             losses.append(loss.item())
-            accuracies.append(acc.item())
+            accuracies.append(acc)
+
         stats["loss/train"] = np.mean(losses)
         stats["acc/train"] = np.mean(accuracies)
 
     @torch.no_grad()
     def step_val():
+        if not len(dataset_val):
+            logger.warning("No validation trajectories in the dataset split")
+            return
         model.eval()
         losses, accuracies = [], []
-        for batch in tqdm(dataloader_val, desc="step_val", leave=False):
-            batch = batch.to(cfg.device)
-            logits = model(batch)
-            loss = F.cross_entropy(logits, batch.y)
-            acc = (torch.argmax(logits, dim=1) == batch.y).float().mean()
+        for trajectory in tqdm(dataloader_val, desc="step_val", leave=False):
+            loss, acc = evaluate_trajectory(trajectory)
             losses.append(loss.item())
-            accuracies.append(acc.item())
+            accuracies.append(acc)
         stats["loss/val"] = np.mean(losses)
         stats["acc/val"] = np.mean(accuracies)
 
@@ -184,7 +206,7 @@ def main(cfg):
                             (all_observations, all_actions, all_terminated),
                             obs_radius=model.obs_radius,
                         )
-                        pyg_dataset_oe.extend(pyg_data)
+                        pyg_dataset_oe.append(pyg_data)
                         stats["oe/num_new_instances"] += 1
                         stats["oe/num_new_configurations"] += len(pyg_data)
                     else:
@@ -195,10 +217,11 @@ def main(cfg):
                 pbar.update(1)
         stats["success/val"] = stats["oe/num_model_success"] / oe.num_samples
         nonlocal dataloader_train
-        dataloader_train = call(
-            cfg.dataloader, ConcatDataset([dataset_train, pyg_dataset_oe])
-        )
-        stats["dataset_size/train"] = len(dataloader_train.dataset)
+        if oe.dataset_aggregation:
+            dataloader_train = call(
+                cfg.dataloader, ConcatDataset([dataset_train, pyg_dataset_oe])
+            )
+            stats["dataset_size/train"] = len(dataloader_train.dataset)
 
     @torch.no_grad()
     def update_best():
@@ -215,7 +238,12 @@ def main(cfg):
                 model.save(log_dir / f"{metric}_best.pt")
                 model_copy = model.reconstruct(log_dir / f"{metric}_best.pt")
                 model_copy.eval()
-                jit_model = torch.jit.trace(model_copy, jit_trace_data)
+                jit_trace_hidden = jit_trace_data["x"].new_zeros(
+                    (jit_trace_data["x"].size(0), model_copy.dim_hidden)
+                )
+                jit_model = torch.jit.trace(
+                    model_copy, (jit_trace_data, jit_trace_hidden)
+                )
                 jit_model.save(log_dir / f"{metric}_best_jit.pt")
 
     # main loop

@@ -67,14 +67,11 @@ def main(cfg):
                     total=len(raw_dataset),
                 )
             ]
-            pyg_dataset = []
-            for d in pyg_dataset_list:
-                pyg_dataset.extend(d)
 
-            total_config += len(pyg_dataset)
+            total_config += sum(len(trajectory) for trajectory in pyg_dataset_list)
             dataset_fpath = log_dir / f"data_{k:08d}.pkl"
             with open(dataset_fpath, "wb") as f:
-                pickle.dump(pyg_dataset, f)
+                pickle.dump(pyg_dataset_list, f)
                 logger.info(f"save data in {dataset_fpath}")
     logger.info(
         f"retrieved {total_ins} instances, {total_config} configurations in total"

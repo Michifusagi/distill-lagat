@@ -52,6 +52,12 @@ class GNNPlanner(nn.Module):
             concat=True,
         )
 
+        # GRU
+        self.gru = nn.GRUCell(
+            input_size=self.dim_hidden,
+            hidden_size=self.dim_hidden,
+        )
+
         # decoder
         layers = []
         for _ in range(self.num_decoder_layers):
@@ -64,13 +70,22 @@ class GNNPlanner(nn.Module):
         layers.append(nn.Linear(self.dim_hidden, self.num_classes))
         self.decoder = nn.Sequential(*layers)
 
-    def forward(self, data, **_) -> torch.Tensor:
+    def forward(
+            self,
+            data,
+            hidden: torch.Tensor | None = None,
+        ) -> tuple[torch.Tensor, torch.Tensor]:
         x_enc = self.encoder(data["x"])
         x_comm = self.gnn(
             x_enc, edge_index=data["edge_index"], edge_attr=data["edge_attr"]
         )
-        x = self.decoder(x_comm + x_enc)
-        return x
+        gru_input = x_comm + x_enc
+        if hidden is None:
+            hidden = gru_input.new_zeros((gru_input.size(0), self.dim_hidden))
+
+        h = self.gru(gru_input, hidden)
+        x = self.decoder(h)
+        return x, h
 
     def save(self, filename: Path | str) -> None:
         torch.save(self.state_dict(), filename)

@@ -21,8 +21,8 @@ dataset_split:
     - 0.2  # validation
 
 dataloader:
-  _target_: torch_geometric.loader.DataLoader
-  batch_size: 10
+  _target_: torch.utils.data.DataLoader
+  batch_size: null
   shuffle: True
 
 criterion:

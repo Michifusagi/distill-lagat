@@ -51,6 +51,7 @@ def run_neural_policy(
         env = AnimationMonitor(env)
 
     obs, infos = env.reset()
+    hidden = None
     cost_to_go_matrices = get_cost_to_go_matrices(obs)
     params = dict(
         obs_radius=model.obs_radius,
@@ -64,7 +65,8 @@ def run_neural_policy(
     for _ in range(max_episodes):
         # sample action
         data = get_pyg_data_from_observations(obs, **params).to(device)
-        probs = F.softmax(model(data) / sampling_temperature, dim=-1).detach().cpu()
+        logits, hidden = model(data, hidden)
+        probs = F.softmax(logits / sampling_temperature, dim=-1).detach().cpu()
         actions = torch.multinomial(probs, num_samples=1).squeeze(-1).numpy()
 
         all_observations.append(obs)
