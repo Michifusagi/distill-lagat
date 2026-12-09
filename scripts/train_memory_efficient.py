@@ -1,6 +1,6 @@
 import os
 import pickle
-from copy import copy
+from functools import partial
 from loguru import logger
 from glob import glob
 import random
@@ -15,8 +15,7 @@ import torch
 import numpy as np
 
 from torch_geometric.nn import summary
-from lagat.utils import set_global_seeds
-import torch.nn.functional as F
+from lagat.utils import evaluate_trajectory, set_global_seeds
 from torch.utils.data import ConcatDataset
 
 from lagat.features import get_pyg_datalist_from_one_instance
@@ -94,7 +93,13 @@ def main(cfg):
     # define model
     model = call(cfg.model, obs_radius=obs_radius).to(cfg.device)
     print(summary(model, sample.clone().to(cfg.device)))
-    model = torch.compile(model)  # speed up
+    trajectory_metrics = partial(
+        evaluate_trajectory,
+        torch.compile(model.encode_graph),
+        model.decode_graph_sequence,
+        device=cfg.device,
+        steps_per_batch=cfg.gnn_steps_per_batch,
+    )
 
     # learning metrics
     optimizer = call(cfg.optimizer, model.parameters())
@@ -113,20 +118,6 @@ def main(cfg):
     stats["dataset_size/train"] = 0
 
     pyg_dataset_oe = []
-
-    def evaluate_trajectory(trajectory):
-        hidden = None
-        step_losses = []
-        correct = 0
-        num_actions = 0
-        for step in trajectory:
-            # Keep the graph stored in the dataset on its original device.
-            data = copy(step).to(cfg.device)
-            logits, hidden = model(data, hidden)
-            step_losses.append(F.cross_entropy(logits, data.y))
-            correct += (logits.argmax(dim=-1) == data.y).sum()
-            num_actions += data.y.numel()
-        return torch.stack(step_losses).mean(), correct.item() / num_actions
 
     def step_online_evaluation(epoch: int):
         if epoch % oe.every_epoch != 0 or oe.use is False:
@@ -237,7 +228,7 @@ def main(cfg):
                 desc = f"{idx_str} step_train, dataset_size={len(dataset_train)}"
                 for trajectory in tqdm(dataloader_train, desc=desc, leave=False):
                     optimizer.zero_grad()
-                    loss, acc = evaluate_trajectory(trajectory)
+                    loss, acc = trajectory_metrics(trajectory)
                     loss.backward()
                     optimizer.step()
                     losses_train.append(loss.item())
@@ -249,7 +240,7 @@ def main(cfg):
                 desc = f"{idx_str} step_val, dataset_size={len(dataset_val)}"
                 with torch.no_grad():
                     for trajectory in tqdm(dataloader_val, desc=desc, leave=False):
-                        loss, acc = evaluate_trajectory(trajectory)
+                        loss, acc = trajectory_metrics(trajectory)
                         losses_val.append(loss.item())
                         accuracies_val.append(acc)
 

@@ -70,22 +70,36 @@ class GNNPlanner(nn.Module):
         layers.append(nn.Linear(self.dim_hidden, self.num_classes))
         self.decoder = nn.Sequential(*layers)
 
-    def forward(
-            self,
-            data,
-            hidden: torch.Tensor | None = None,
-        ) -> tuple[torch.Tensor, torch.Tensor]:
+    def encode_graph(self, data) -> torch.Tensor:
         x_enc = self.encoder(data["x"])
         x_comm = self.gnn(
             x_enc, edge_index=data["edge_index"], edge_attr=data["edge_attr"]
         )
-        gru_input = x_comm + x_enc
+        return x_comm + x_enc
+
+    def update_hidden(
+        self, gru_input: torch.Tensor, hidden: torch.Tensor | None
+    ) -> torch.Tensor:
         if hidden is None:
             hidden = gru_input.new_zeros((gru_input.size(0), self.dim_hidden))
+        return self.gru(gru_input, hidden)
 
-        h = self.gru(gru_input, hidden)
-        x = self.decoder(h)
-        return x, h
+    def forward(
+        self, data, hidden: torch.Tensor | None = None
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        hidden = self.update_hidden(self.encode_graph(data), hidden)
+        return self.decoder(hidden), hidden
+
+    def decode_graph_sequence(
+        self, encoded: torch.Tensor, num_steps: int, hidden: torch.Tensor | None = None
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        # PyG batches the graphs in timestep order and offsets their edges.
+        inputs = encoded.reshape(num_steps, -1, self.dim_hidden)
+        states = []
+        for step_input in inputs.unbind(dim=0):
+            hidden = self.update_hidden(step_input, hidden)
+            states.append(hidden)
+        return self.decoder(torch.cat(states, dim=0)), states[-1]
 
     def save(self, filename: Path | str) -> None:
         torch.save(self.state_dict(), filename)

@@ -13,6 +13,7 @@ save_animation: False
 num_epochs: 10
 n_jobs: 10
 dataset_dir: null
+gnn_steps_per_batch: 8
 
 dataset_split:
   _target_: torch.utils.data.random_split
