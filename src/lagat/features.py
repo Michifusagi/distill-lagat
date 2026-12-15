@@ -79,26 +79,33 @@ def get_pyg_data_from_observations(
     obs_radius: int,
     actions=None,
     cost_to_go_matrices: np.ndarray | None = None,
-    previous_observations=None
-) -> np.ndarray:
+    previous_observations=None,
+    *,
+    observation_history=(),
+) -> Data:
+    """Build a graph for the current step with history ordered oldest first."""
     if cost_to_go_matrices is None:
         cost_to_go_matrices = get_cost_to_go_matrices(observations)
 
-    # node feature
-    node_features = get_node_feature_from_observations(
-        observations=observations,
-        obs_radius=obs_radius,
-        cost_to_go_matrices=cost_to_go_matrices,
-    )
-
     if previous_observations is not None:
-        previous_features = get_node_feature_from_observations(
-            observations=previous_observations,
+        if observation_history:
+            raise ValueError("Pass either previous_observations or observation_history")
+        observation_history = (previous_observations,)
+
+    # node feature
+    frame_features = [
+        get_node_feature_from_observations(
+            observations=frame,
             obs_radius=obs_radius,
             cost_to_go_matrices=cost_to_go_matrices,
         )
-        node_features = np.concatenate([previous_features, node_features], axis=1)
-    
+        for frame in (*observation_history, observations)
+    ]
+    node_features = (
+        np.concatenate(frame_features, axis=1)
+        if len(frame_features) > 1
+        else frame_features[0]
+    )
     node_features = torch.from_numpy(node_features).float()
 
     # communication graph
@@ -132,25 +139,25 @@ def get_pyg_datalist_from_one_instance(
     obs_radius: int,
     stack_size: int = 1,
 ) -> list[Data]:
-    if stack_size not in [1, 2]:
-        raise ValueError(f"stack_size must be 1 or 2, got {stack_size}")
-    
+    if stack_size not in (1, 2, 3):
+        raise ValueError(f"stack_size must be 1, 2, or 3, got {stack_size}")
+
     observations_ins, actions_ins, _ = dataset_ins
     cost_to_go_matrices = get_cost_to_go_matrices(observations_ins[0])
 
     pyg_data = []
     for t, (observations, actions) in enumerate(zip(observations_ins, actions_ins)):
-        previous_observations = None
-        if stack_size == 2:
-            previous_observations = observations_ins[max(0, t - 1)]
+        observation_history = [
+            observations_ins[max(0, past_t)] for past_t in range(t - stack_size + 1, t)
+        ]
 
         data = get_pyg_data_from_observations(
             observations=observations,
             obs_radius=obs_radius,
             actions=actions,
             cost_to_go_matrices=cost_to_go_matrices,
-            previous_observations=previous_observations
+            observation_history=observation_history,
         )
         pyg_data.append(data)
-        
+
     return pyg_data

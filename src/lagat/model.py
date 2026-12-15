@@ -24,8 +24,8 @@ class GNNPlanner(nn.Module):
 
     def __post_init__(self) -> None:
         super().__init__()
-        if self.stack_size not in (1, 2):
-            raise ValueError(f"stack_size must be 1 or 2, got {self.stack_size}")
+        if self.stack_size not in (1, 2, 3):
+            raise ValueError(f"stack_size must be 1, 2, or 3, got {self.stack_size}")
 
         # encoder
         fov_size = self.obs_radius * 2 + 1
