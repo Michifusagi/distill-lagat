@@ -44,6 +44,7 @@ online_evaluation:
   every_epoch: 4
   run_model:
     max_episodes: 128
+    argmax: false
     sampling_temperature: 1.0
     animation: ${save_animation}
     device: ${device}
