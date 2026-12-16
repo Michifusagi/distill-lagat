@@ -46,6 +46,7 @@ online_evaluation:
   run_model:
     max_episodes: 128
     sampling_temperature: 1.0
+    argmax: False
     animation: ${save_animation}
     device: ${device}
   dataset_aggregation: False

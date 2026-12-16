@@ -43,6 +43,8 @@ def run_neural_policy(
     max_episodes: int = 128,
     device: str = "cpu",
     sampling_temperature: float = 1.0,
+    *,
+    argmax: bool = False,
     **_,
 ):
     model.eval()
@@ -63,11 +65,13 @@ def run_neural_policy(
     all_terminated = []
 
     for _ in range(max_episodes):
-        # sample action
         data = get_pyg_data_from_observations(obs, **params).to(device)
         logits, hidden = model(data, hidden)
-        probs = F.softmax(logits / sampling_temperature, dim=-1).detach().cpu()
-        actions = torch.multinomial(probs, num_samples=1).squeeze(-1).numpy()
+        if argmax:
+            actions = logits.argmax(dim=-1).cpu().numpy()
+        else:
+            probs = F.softmax(logits / sampling_temperature, dim=-1).detach().cpu()
+            actions = torch.multinomial(probs, num_samples=1).squeeze(-1).numpy()
 
         all_observations.append(obs)
         all_actions.append(actions)
