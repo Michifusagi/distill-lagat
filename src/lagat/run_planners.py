@@ -45,6 +45,8 @@ def run_neural_policy(
     max_episodes: int = 128,
     device: str = "cpu",
     sampling_temperature: float = 1.0,
+    *,
+    argmax: bool = False,
     **_,
 ):
     model.eval()
@@ -73,8 +75,11 @@ def run_neural_policy(
             observation_history=observation_history,
             **params,
         ).to(device)
-        probs = F.softmax(model(data) / sampling_temperature, dim=-1).detach().cpu()
-        actions = torch.multinomial(probs, num_samples=1).squeeze(-1).numpy()
+        if argmax:
+            actions = model(data).argmax(dim=-1).cpu().numpy()
+        else:
+            probs = F.softmax(model(data) / sampling_temperature, dim=-1).detach().cpu()
+            actions = torch.multinomial(probs, num_samples=1).squeeze(-1).numpy()
 
         all_observations.append(obs)
         all_actions.append(actions)
