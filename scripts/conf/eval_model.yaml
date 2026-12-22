@@ -17,6 +17,7 @@ model:
 run_model:
   max_episodes: 128
   argmax: false
+  cs_pibt: false
   sampling_temperature: 1.0
   animation: ${save_animation}
   device: ${device}

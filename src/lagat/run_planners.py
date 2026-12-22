@@ -10,6 +10,7 @@ from .features import (
     get_pyg_data_from_observations,
 )
 from .utils import suppress_stdout
+from .cs_pibt import CSPIBT
 
 
 @suppress_stdout()
@@ -47,6 +48,7 @@ def run_neural_policy(
     sampling_temperature: float = 1.0,
     *,
     argmax: bool = False,
+    cs_pibt: bool = False,
     **_,
 ):
     model.eval()
@@ -68,26 +70,76 @@ def run_neural_policy(
     all_observations = []
     all_terminated = []
 
+    if cs_pibt:
+        grid = obs[0]["global_obstacles"]
+        pibt = CSPIBT(
+            grid=grid,
+            moves=grid_config.MOVES,
+        )
+        priorities = [
+            cost_to_go_matrices[i][o["global_xy"]] / grid.size
+            for i, o in enumerate(obs)
+        ]
+
     for _ in range(max_episodes):
+        # 1. node feature
         data = get_pyg_data_from_observations(
             obs, observation_history=history, **params
         ).to(device)
+
+        # 2. prediction
         prediction = model(data, hidden) if hidden is not None else model(data)
-        if isinstance(prediction, tuple):
+
+        if isinstance(prediction, tuple): # GRU
             logits, hidden = prediction
-        else:
+
+        else: # base and stacking
             logits = prediction
-        if argmax:
+
+        # 3. action selection
+        # CS-PIBT
+        if cs_pibt:
+            positions = [o["global_xy"] for o in obs]
+
+            if argmax:
+                # Shuffle each agent's actions before sorting to break only exact ties.
+                shuffled = torch.rand(logits.shape, device=logits.device).argsort(dim=-1)
+                ranks = logits.gather(-1, shuffled).argsort(
+                    dim=-1, descending=True, stable=True
+                )
+                action_order = shuffled.gather(-1, ranks).cpu().numpy()
+            else:
+                probs = F.softmax(logits / sampling_temperature, dim=-1)
+                action_order = torch.multinomial(
+                    probs,
+                    num_samples=logits.shape[-1],
+                    replacement=False,
+                ).cpu().numpy()
+            actions = pibt.step(positions, priorities, action_order)
+
+        # naive CS
+        elif argmax:
             actions = logits.argmax(dim=-1).cpu().numpy()
         else:
             probs = F.softmax(logits / sampling_temperature, dim=-1).detach().cpu()
             actions = torch.multinomial(probs, num_samples=1).squeeze(-1).numpy()
 
+        # 4. save
         all_observations.append(obs)
         all_actions.append(actions)
         history.append(obs)
+
+        # 5. update
         obs, rewards, terminated, truncated, infos = env.step(actions)
         all_terminated.append(terminated)
+
+        # update priority
+        if cs_pibt:
+            for i, o in enumerate(obs):
+                if o["global_xy"] != o["global_target_xy"]:
+                    priorities[i] += 1
+                else:
+                    priorities[i] %= 1
 
         if all(terminated) or all(truncated):
             break
