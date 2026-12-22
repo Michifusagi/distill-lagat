@@ -31,11 +31,15 @@ def main(cfg):
 
     # load model
     if cfg.model.fpath is None:
+        if cfg.model.variant != "base":
+            raise ValueError(
+                "Set model.fpath explicitly for stacking and GRU checkpoints"
+            )
         target_dir = Path(__file__).parents[1] / "outputs/train"
-        model_dir = sorted(
-            [p for p in target_dir.iterdir() if p.is_dir() and p.stem.startswith("20")]
-        )[-1]
-        cfg.model.fpath = model_dir / "loss_best.pt"
+        checkpoints = sorted(target_dir.glob("20*/loss_best.pt"))
+        if not checkpoints:
+            raise ValueError("No base training checkpoint found. Set model.fpath explicitly.")
+        cfg.model.fpath = checkpoints[-1]
         logger.info(f"model fpath is not specified, so use {cfg.model.fpath}")
     model = instantiate(cfg.model).to(cfg.device)
     model.eval()

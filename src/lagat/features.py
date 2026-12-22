@@ -79,16 +79,18 @@ def get_pyg_data_from_observations(
     obs_radius: int,
     actions=None,
     cost_to_go_matrices: np.ndarray | None = None,
-) -> np.ndarray:
+    *,
+    observation_history=(),
+) -> Data:
     if cost_to_go_matrices is None:
         cost_to_go_matrices = get_cost_to_go_matrices(observations)
 
     # node feature
-    node_features = get_node_feature_from_observations(
-        observations=observations,
-        obs_radius=obs_radius,
-        cost_to_go_matrices=cost_to_go_matrices,
-    )
+    frames = [
+        get_node_feature_from_observations(frame, obs_radius, cost_to_go_matrices)
+        for frame in (*observation_history, observations)
+    ]
+    node_features = np.concatenate(frames, axis=1) if len(frames) > 1 else frames[0]
     node_features = torch.from_numpy(node_features).float()
 
     # communication graph

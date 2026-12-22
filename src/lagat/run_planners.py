@@ -1,3 +1,5 @@
+from collections import deque
+
 import torch
 import torch.nn.functional as F
 from pogema import pogema_v0, AnimationMonitor
@@ -53,6 +55,9 @@ def run_neural_policy(
         env = AnimationMonitor(env)
 
     obs, infos = env.reset()
+    history_size = getattr(model, "stack_size", 1) - 1
+    history = deque([obs] * history_size, maxlen=history_size)
+    hidden = None
     cost_to_go_matrices = get_cost_to_go_matrices(obs)
     params = dict(
         obs_radius=model.obs_radius,
@@ -64,8 +69,14 @@ def run_neural_policy(
     all_terminated = []
 
     for _ in range(max_episodes):
-        data = get_pyg_data_from_observations(obs, **params).to(device)
-        logits = model(data)
+        data = get_pyg_data_from_observations(
+            obs, observation_history=history, **params
+        ).to(device)
+        prediction = model(data, hidden) if hidden is not None else model(data)
+        if isinstance(prediction, tuple):
+            logits, hidden = prediction
+        else:
+            logits = prediction
         if argmax:
             actions = logits.argmax(dim=-1).cpu().numpy()
         else:
@@ -74,6 +85,7 @@ def run_neural_policy(
 
         all_observations.append(obs)
         all_actions.append(actions)
+        history.append(obs)
         obs, rewards, terminated, truncated, infos = env.step(actions)
         all_terminated.append(terminated)
 

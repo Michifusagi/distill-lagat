@@ -9,7 +9,8 @@ save_animation: False
 num_samples: 10
 
 model:
-  _target_: lagat.model.GNNPlanner.reconstruct
+  _target_: lagat.model.load_evaluation_model
+  variant: base  # base, stacking, or gru
   fpath: null
   device: ${device}
 
