@@ -52,15 +52,18 @@ uv run scripts/plot_benchmark.py "$run_dir" --all
 ### Compare four CS-PIBT preferences
 
 This compares GNN Argmax, GNN Sampling, shortest distance with random
-tie-breaking and shortest distance with GNN tie-breaking. Each command
-automatically plots the results. Choose one run.
+tie-breaking and shortest distance with GNN tie-breaking. Choose one evaluation
+command, then run the plotter separately using the printed results directory.
 
 ```bash
-# Pretrained Base only (4 curves)
+# Pretrained Base only (4 conditions)
 bash experiments/eval_argmax.sh
 
-# Pretrained and fine-tuned Base (8 curves)
+# Pretrained and fine-tuned Base (8 conditions)
 bash experiments/eval_argmax.sh --all
+
+# Plot pretrained results. Add --all to include fine-tuned results and makespan.
+uv run scripts/plot_benchmark.py "outputs/experiments/<timestamp>_eval_argmax"
 ```
 
 Both experiment scripts accept Hydra overrides such as `n_jobs=5`,
