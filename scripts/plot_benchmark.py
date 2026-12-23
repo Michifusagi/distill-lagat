@@ -93,6 +93,8 @@ def draw(stage, series, ratio, output, show_all):
                 if compare_preferences:
                     color = PREFERENCE_COLORS[mode]
                     action = action.removesuffix(" + CS-PIBT")
+                else:
+                    style = "-" if mode.endswith("_cs_pibt") else "--"
                 filled = training == "finetuned"
                 if stage == "all":
                     title += f" ({training})"
