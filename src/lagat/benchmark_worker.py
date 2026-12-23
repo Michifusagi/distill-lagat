@@ -28,6 +28,7 @@ def evaluate(case):
     set_global_seeds(seed)
     config = GridConfig(
         map=grid,
+        size=len(grid),
         agents_xy=starts,
         targets_xy=goals,
         num_agents=n,
