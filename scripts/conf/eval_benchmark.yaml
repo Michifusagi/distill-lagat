@@ -1,0 +1,30 @@
+seed: 42
+device: cpu
+n_jobs: 10  # CPU processes. Other devices use one process.
+num_threads: 1  # CPU threads per process
+map_dir: assets
+scen_dir: outputs/scen/policy-eval-seed2027
+reference_dir: outputs/eval_solver/lacam3-reference
+maps: [dense_maze, random-32-32-20]
+num_scenarios: 100
+num_agents: [32, 48, 64, 80, 96]
+# Select one solver seed if the CSV contains repeated problem instances.
+reference_seed: null
+max_episode_steps: 128
+
+model:
+  _target_: lagat.model.load_evaluation_model
+  variant: base
+  fpath: outputs/train/30k-p2-p6-p7-300ep-efficient/loss_best.pt
+  device: ${device}
+
+run_model:
+  max_episodes: ${max_episode_steps}
+  argmax: true
+  cs_pibt: false
+  sampling_temperature: 1.0
+  device: ${device}
+
+hydra:
+  run:
+    dir: outputs/eval_benchmark/${now:%Y-%m-%d_%H-%M-%S-%f}
