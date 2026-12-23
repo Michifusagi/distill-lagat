@@ -95,7 +95,7 @@ def draw(stage, series, ratio, output, show_all):
                     action = action.removesuffix(" + CS-PIBT")
                 else:
                     style = "-" if mode.endswith("_cs_pibt") else "--"
-                filled = training == "finetuned"
+                filled = marker == "s" or training == "finetuned"
                 if stage == "all":
                     title += f" ({training})"
                 values = [points.get((name, n), [math.nan] * len(labels))[i] for n in counts]
