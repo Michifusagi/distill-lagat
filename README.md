@@ -34,9 +34,10 @@ the [benchmark configuration](scripts/conf/eval_benchmark.yaml) expects these fi
 
 ### Compare policies with and without CS-PIBT
 
-This runs Argmax with CS-PIBT on and off for Base, GRU, Stacking 2 and
-Stacking 3, each pretrained and fine-tuned (16 conditions). Set `OUTPUT_DIR`
-to keep the run directory handy for plotting.
+The default run uses sampling both with and without CS-PIBT for pretrained
+Base, Stacking 2 and GRU (six conditions). CS-PIBT ranks all actions by
+sampling without replacement from the same policy distribution.
+Pass `--all` first to evaluate all eight checkpoints (16 conditions).
 
 ```bash
 run_dir="outputs/experiments/$(date +%Y-%m-%d_%H-%M-%S)_eval_cs_pibt"
@@ -45,7 +46,9 @@ OUTPUT_DIR="$run_dir" bash experiments/eval_cs_pibt.sh
 # Six curves for pretrained Base, GRU and Stacking 2
 uv run scripts/plot_benchmark.py "$run_dir"
 
-# All 16 curves, including Stacking 3 and the fine-tuned models
+# Optional separate run with all checkpoints and all 16 curves
+run_dir="outputs/experiments/$(date +%Y-%m-%d_%H-%M-%S)_eval_cs_pibt_all"
+OUTPUT_DIR="$run_dir" bash experiments/eval_cs_pibt.sh --all
 uv run scripts/plot_benchmark.py "$run_dir" --all
 ```
 

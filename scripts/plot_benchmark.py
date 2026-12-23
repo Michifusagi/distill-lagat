@@ -19,6 +19,7 @@ MODELS = {
     "stacking3": ("Stacking 3", "#8944a2"),
 }
 MODES = {
+    "sampling_naive": ("Sampling without CS-PIBT", "--", "o"),
     "argmax_naive": ("Argmax", "--", "o"),
     "argmax_cs_pibt": ("Argmax + CS-PIBT", "-", "^"),
     "sampling_cs_pibt": ("Sampling + CS-PIBT", ":", "s"),
@@ -128,8 +129,8 @@ def main():
     groups = read_summaries(args.run_dir, metrics)
     output = args.output_dir or args.run_dir / "figures"
     output.mkdir(parents=True, exist_ok=True)
-    compare_preferences = any(
-        mode in ("sampling_cs_pibt", "heuristic_random_cs_pibt", "heuristic_gnn_cs_pibt")
+    compare_preferences = all(
+        mode in PREFERENCE_COLORS
         for group in groups.values() for _, mode in group
     )
     figures = defaultdict(dict)

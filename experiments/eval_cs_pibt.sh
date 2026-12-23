@@ -2,15 +2,15 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
-models=(
-    BASE_PRETRAINED BASE_FINETUNED
-    GRU_PRETRAINED GRU_FINETUNED
-    STACKING2_PRETRAINED STACKING2_FINETUNED
-    STACKING3_PRETRAINED STACKING3_FINETUNED
-)
+models=(BASE_PRETRAINED STACKING2_PRETRAINED GRU_PRETRAINED)
+if [[ ${1:-} == --all ]]; then
+    models+=(STACKING3_PRETRAINED BASE_FINETUNED STACKING2_FINETUNED
+             STACKING3_FINETUNED GRU_FINETUNED)
+    shift
+fi
+
 check_models "${models[@]}"
 for model in "${models[@]}"; do
-    for cs_pibt in false true; do
-        run_eval "$model" argmax "$cs_pibt" "$@"
-    done
+    run_eval "$model" sampling false "$@"
+    run_eval "$model" sampling true "$@"
 done
