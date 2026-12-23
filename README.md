@@ -17,6 +17,89 @@ This repository is a __simplified version of [LaGAT](https://arxiv.org/abs/2510.
 
 The original LaGAT's code is available on [GitHub](https://github.com/proroklab/lagat) too.
 
+## Policy benchmarks and plots
+
+Run these commands from the repository root with `uv` installed. Each condition
+uses the same 1,000 problems across two maps, 100 scenarios per map and
+32, 48, 64, 80 and 96 agents.
+
+Before running, check the checkpoint paths in [common.sh](experiments/common.sh)
+(`REPO_ROOT` defaults to `$HOME/dev`). Each checkpoint needs its matching
+`loss_best.pt_hypra.yaml`. For each of `dense_maze` and `random-32-32-20`,
+the [benchmark configuration](scripts/conf/eval_benchmark.yaml) expects these files:
+
+- `assets/<map>.map`
+- `outputs/scen/policy-eval-seed2027/<map>/*.scen`
+- `outputs/eval_solver/lacam3-reference/<map>/results.csv`
+
+### Compare policies with and without CS-PIBT
+
+This runs Argmax with CS-PIBT on and off for Base, GRU, Stacking 2 and
+Stacking 3, each pretrained and fine-tuned (16 conditions). Set `OUTPUT_DIR`
+to keep the run directory handy for plotting.
+
+```bash
+run_dir="outputs/experiments/$(date +%Y-%m-%d_%H-%M-%S)_eval_cs_pibt"
+OUTPUT_DIR="$run_dir" bash experiments/eval_cs_pibt.sh
+
+# Six curves for pretrained Base, GRU and Stacking 2
+uv run scripts/plot_benchmark.py "$run_dir"
+
+# All 16 curves, including Stacking 3 and the fine-tuned models
+uv run scripts/plot_benchmark.py "$run_dir" --all
+```
+
+### Compare four CS-PIBT preferences
+
+This compares GNN Argmax, GNN Sampling, shortest distance with random
+tie-breaking and shortest distance with GNN tie-breaking. Each command
+automatically plots the results. Choose one run.
+
+```bash
+# Pretrained Base only (4 curves)
+bash experiments/eval_argmax.sh
+
+# Pretrained and fine-tuned Base (8 curves)
+bash experiments/eval_argmax.sh --all
+```
+
+Both experiment scripts accept Hydra overrides such as `n_jobs=5`,
+`num_threads=1` and `seed=42`. Put `--all` first when using it with
+`eval_argmax.sh`. CPU evaluation defaults to 10 workers with one thread each.
+Use `n_jobs=1` for serial execution. Setting `device=cuda` uses one worker.
+
+### Run a single condition
+
+```bash
+uv run scripts/eval_benchmark.py run_model.cs_pibt=true run_model.preference=heuristic_gnn
+```
+
+Choose `argmax`, `sampling`, `heuristic_random` or `heuristic_gnn`.
+The two heuristic modes require CS-PIBT. Single runs write directly to
+`outputs/eval_benchmark/<timestamp>/`. The plotting commands below expect
+the grouped directory structure created by the shell scripts.
+
+### Replot saved results
+
+Each condition has a per-problem `results.csv` and a `summary.csv` grouped by
+map and agent count. Pass the directory containing the model folders to the
+plotter. It reads the summaries and saves PNGs under `figures/` without
+rerunning inference.
+
+```bash
+# Set this to an existing run from either experiment script
+run_dir="outputs/experiments/2026-12-23_01-53-32_eval_cs_pibt"
+uv run scripts/plot_benchmark.py "$run_dir" --ratio lacam3
+uv run scripts/plot_benchmark.py "$run_dir" --ratio lb
+uv run scripts/plot_benchmark.py "$run_dir" --ratio raw --all
+```
+
+Plots show success rate and SOC against agent count. `--all` includes every
+available condition and adds makespan. `--ratio lacam3` (default) averages
+per-problem ratios for problems solved by both methods with a positive
+reference value. `lb` uses shortest-path lower bounds and `raw` shows absolute
+values. Success rate always includes all trials.
+
 ## Requirements
 
 - For GNN training: [uv](https://docs.astral.sh/uv/) for Python packaging
