@@ -1,5 +1,20 @@
 import numpy as np
 
+
+def heuristic_order(positions, moves, distances, scores=None):
+    """Rank by BFS distance, optional descending policy score, then random ties."""
+    targets = np.asarray(positions)[:, None, :] + np.asarray(moves)
+    rows, cols = targets[..., 0], targets[..., 1]
+    _, height, width = distances.shape
+    valid = (rows >= 0) & (rows < height) & (cols >= 0) & (cols < width)
+    costs = np.full(rows.shape, np.inf)
+    agents, actions = np.nonzero(valid)
+    costs[agents, actions] = distances[agents, rows[valid], cols[valid]]
+    noise = np.random.random(costs.shape)
+    keys = (noise, costs) if scores is None else (noise, -scores, costs)
+    return np.lexsort(keys, axis=-1)
+
+
 class CSPIBT:
     def __init__(self, grid, moves):
         self.grid = grid

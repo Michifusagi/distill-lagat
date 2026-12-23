@@ -11,6 +11,6 @@ models=(
 check_models "${models[@]}"
 for model in "${models[@]}"; do
     for cs_pibt in false true; do
-        run_eval "$model" true "$cs_pibt" "$@"
+        run_eval "$model" argmax "$cs_pibt" "$@"
     done
 done

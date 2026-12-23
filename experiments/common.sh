@@ -28,14 +28,14 @@ check_models() {
 }
 
 run_eval() {
-    local key=$1 argmax=$2 cs_pibt=$3
+    local key=$1 selection=$2 cs_pibt=$3
     shift 3
-    local label variant selection=sampling collision=naive
+    local label variant argmax=false collision=naive
     label=$(printf '%s' "$key" | tr '[:upper:]' '[:lower:]')
     variant=${label%%_*}
     # The checkpoint metadata supplies stack_size for both stacking variants.
     if [[ $variant == stacking* ]]; then variant=stacking; fi
-    if [[ $argmax == true ]]; then selection=argmax; fi
+    if [[ $selection == argmax ]]; then argmax=true; fi
     if [[ $cs_pibt == true ]]; then collision=cs_pibt; fi
     local output="$OUTPUT_DIR/$label/${selection}_${collision}"
 
@@ -47,6 +47,7 @@ run_eval() {
     uv run scripts/eval_benchmark.py "$@" \
         "model.variant=$variant" \
         "model.fpath='${!key}'" \
+        "run_model.preference=$selection" \
         "run_model.argmax=$argmax" \
         "run_model.cs_pibt=$cs_pibt" \
         "hydra.run.dir='$output'"

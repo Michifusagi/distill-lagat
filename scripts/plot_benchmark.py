@@ -22,6 +22,14 @@ MODES = {
     "argmax_naive": ("Argmax", "--", "o"),
     "argmax_cs_pibt": ("Argmax + CS-PIBT", "-", "^"),
     "sampling_cs_pibt": ("Sampling + CS-PIBT", ":", "s"),
+    "heuristic_random_cs_pibt": ("Heuristic + Random", "--", "o"),
+    "heuristic_gnn_cs_pibt": ("Heuristic + GNN", "-.", "D"),
+}
+PREFERENCE_COLORS = {
+    "argmax_cs_pibt": "#2166ac",
+    "sampling_cs_pibt": "#cc5500",
+    "heuristic_random_cs_pibt": "#007e69",
+    "heuristic_gnn_cs_pibt": "#8944a2",
 }
 MAPS = {"dense_maze": "Dense maze", "random-32-32-20": "Random 32×32 (20%)"}
 RATIOS = {"lacam3": ("_over_lacam3", " / LaCAM3"),
@@ -50,6 +58,7 @@ def read_summaries(root, metrics):
 
 
 def draw(stage, series, ratio, output, show_all):
+    compare_preferences = all(mode in PREFERENCE_COLORS for _, _, mode in series)
     _, suffix = RATIOS[ratio]
     labels = ["Success rate", "SOC" + suffix]
     if show_all:
@@ -80,6 +89,9 @@ def draw(stage, series, ratio, output, show_all):
             for (model, training, mode), points in series.items():
                 title, color = MODELS[model]
                 action, style, marker = MODES[mode]
+                if compare_preferences:
+                    color = PREFERENCE_COLORS[mode]
+                    action = action.removesuffix(" + CS-PIBT")
                 filled = training == "finetuned"
                 if stage == "all":
                     title += f" ({training})"
@@ -89,7 +101,8 @@ def draw(stage, series, ratio, output, show_all):
                                 markeredgewidth=1.4, linewidth=1.9)
                 handles[f"{title} · {action}"] = line
 
-    fig.suptitle("Policy benchmark · " + stage.capitalize(), fontsize=16, weight="bold")
+    heading = "CS-PIBT preferences" if compare_preferences else "Policy benchmark"
+    fig.suptitle(f"{heading} · {stage.capitalize()}", fontsize=16, weight="bold")
     fig.legend(handles.values(), handles.keys(), loc="lower center", ncol=2,
                frameon=False, fontsize=9, handlelength=3)
     fig.tight_layout(rect=(0, (0.25 * rows + 0.15) / height, 1, 0.95), h_pad=1.4)
@@ -115,13 +128,18 @@ def main():
     groups = read_summaries(args.run_dir, metrics)
     output = args.output_dir or args.run_dir / "figures"
     output.mkdir(parents=True, exist_ok=True)
-    is_argmax = any(mode == "sampling_cs_pibt" for group in groups.values()
-                    for _, mode in group)
+    compare_preferences = any(
+        mode in ("sampling_cs_pibt", "heuristic_random_cs_pibt", "heuristic_gnn_cs_pibt")
+        for group in groups.values() for _, mode in group
+    )
     figures = defaultdict(dict)
     for training, group in groups.items():
         for (model, mode), points in group.items():
-            if not args.all and not is_argmax:
-                if training != "pretrained" or model not in ("base", "gru", "stacking2"):
+            if not args.all:
+                models = ("base",) if compare_preferences else ("base", "gru", "stacking2")
+                if training != "pretrained" or model not in models:
+                    continue
+                if compare_preferences and mode not in PREFERENCE_COLORS:
                     continue
             stage = "all" if args.all else training
             figures[stage][model, training, mode] = points

@@ -10,7 +10,7 @@ from .features import (
     get_pyg_data_from_observations,
 )
 from .utils import suppress_stdout
-from .cs_pibt import CSPIBT
+from .cs_pibt import CSPIBT, heuristic_order
 
 
 @suppress_stdout()
@@ -38,6 +38,16 @@ def run_full_horizon_planner(planner, grid_config, animation=False):
     return env, all_actions, all_observations, all_terminated
 
 
+def resolve_preference(preference=None, argmax=False, cs_pibt=False, **_):
+    if preference is None:
+        return "argmax" if argmax else "sampling"
+    if preference in ("heuristic_random", "heuristic_gnn") and not cs_pibt:
+        raise ValueError("Heuristic preferences require cs_pibt=true")
+    if preference not in ("argmax", "sampling", "heuristic_random", "heuristic_gnn"):
+        raise ValueError(f"Unknown preference: {preference}")
+    return preference
+
+
 @torch.no_grad()
 def run_neural_policy(
     model,
@@ -49,8 +59,10 @@ def run_neural_policy(
     *,
     argmax: bool = False,
     cs_pibt: bool = False,
+    preference: str | None = None,
     **_,
 ):
+    preference = resolve_preference(preference, argmax, cs_pibt)
     model.eval()
     env = pogema_v0(grid_config=grid_config)
     if animation:
@@ -82,26 +94,25 @@ def run_neural_policy(
         ]
 
     for _ in range(max_episodes):
-        # 1. node feature
-        data = get_pyg_data_from_observations(
-            obs, observation_history=history, **params
-        ).to(device)
+        logits = None
+        if preference != "heuristic_random":
+            data = get_pyg_data_from_observations(
+                obs, observation_history=history, **params
+            ).to(device)
+            prediction = model(data, hidden) if hidden is not None else model(data)
+            if isinstance(prediction, tuple):
+                logits, hidden = prediction
+            else:
+                logits = prediction
 
-        # 2. prediction
-        prediction = model(data, hidden) if hidden is not None else model(data)
-
-        if isinstance(prediction, tuple): # GRU
-            logits, hidden = prediction
-
-        else: # base and stacking
-            logits = prediction
-
-        # 3. action selection
-        # CS-PIBT
         if cs_pibt:
             positions = [o["global_xy"] for o in obs]
-
-            if argmax:
+            if preference in ("heuristic_random", "heuristic_gnn"):
+                action_order = heuristic_order(
+                    positions, pibt.moves, cost_to_go_matrices,
+                    scores=None if logits is None else logits.cpu().numpy(),
+                )
+            elif preference == "argmax":
                 # Shuffle each agent's actions before sorting to break only exact ties.
                 shuffled = torch.rand(logits.shape, device=logits.device).argsort(dim=-1)
                 ranks = logits.gather(-1, shuffled).argsort(
@@ -118,18 +129,18 @@ def run_neural_policy(
             actions = pibt.step(positions, priorities, action_order)
 
         # naive CS
-        elif argmax:
+        elif preference == "argmax":
             actions = logits.argmax(dim=-1).cpu().numpy()
         else:
             probs = F.softmax(logits / sampling_temperature, dim=-1).detach().cpu()
             actions = torch.multinomial(probs, num_samples=1).squeeze(-1).numpy()
 
-        # 4. save
+        # Save trajectory
         all_observations.append(obs)
         all_actions.append(actions)
         history.append(obs)
 
-        # 5. update
+        # Advance the environment
         obs, rewards, terminated, truncated, infos = env.step(actions)
         all_terminated.append(terminated)
 

@@ -7,7 +7,7 @@ import torch
 from hydra.utils import instantiate
 from pogema import GridConfig
 
-from .run_planners import get_solution_quality, run_neural_policy
+from .run_planners import get_solution_quality, resolve_preference, run_neural_policy
 from .utils import set_global_seeds
 
 
@@ -44,10 +44,12 @@ def evaluate(case):
     elapsed = time.perf_counter() - start
     quality = get_solution_quality(actions, observations, terminated)
     solved = bool(quality["solved"])
+    preference = resolve_preference(**cfg.run_model)
     row = dict(
         map_name=map_name, scen=scen, num_agents=n, seed=seed,
         variant=cfg.model.variant, checkpoint=cfg.model.fpath,
-        stack_size=model.stack_size, argmax=cfg.run_model.argmax,
+        stack_size=model.stack_size, preference=preference,
+        argmax=preference == "argmax",
         cs_pibt=cfg.run_model.cs_pibt, temperature=cfg.run_model.sampling_temperature,
         solved=solved, steps=len(actions), elapsed_sec=elapsed,
         lacam3_seed=ref["seed"], lacam3_solved=bool(ref["solved"]),

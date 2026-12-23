@@ -18,6 +18,8 @@ run_model:
   max_episodes: 128
   argmax: false
   cs_pibt: false
+  # Overrides argmax when set: argmax, sampling, heuristic_random, heuristic_gnn
+  preference: null
   sampling_temperature: 1.0
   animation: ${save_animation}
   device: ${device}
