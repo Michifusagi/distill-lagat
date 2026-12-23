@@ -15,9 +15,10 @@ from hydra.utils import instantiate, to_absolute_path
 from loguru import logger
 from omegaconf import OmegaConf
 from torch_geometric.loader import DataLoader
-from tqdm import trange
+from tqdm import tqdm
 
-from lagat.grpo import collect_rollout, compute_advantages, compute_grpo_loss
+from lagat.grpo import compute_advantages, compute_grpo_loss
+from lagat.grpo_worker import rollout_collector
 from lagat.model import GNNPlanner
 from lagat.utils import set_global_seeds
 
@@ -35,15 +36,25 @@ def start_tracking(cfg, output):
         config=OmegaConf.to_container(cfg, resolve=True),
     )
 
-
-def collect_epoch(cfg, model, generate, reward_fn, rng):
-    rollouts, deviations = [], []
-    for _ in trange(cfg.instances_per_epoch, desc="Collecting groups"):
+# instances_per_epoch : 1エポックあたりのインスタンス数
+# group_size : 同じインスタンスのrollout数
+# graph : 1ステップの全エージェントの状態を表す
+# metrics : 1エポックあたりの統計量
+def collect_epoch(cfg, collect, generate, reward_fn, rng, epoch):
+    tasks = []
+    for index in range(cfg.instances_per_epoch):
         instance = generate(int(rng.integers(2**31)))
-        group = [
-            collect_rollout(model, copy.deepcopy(instance), cfg.device)
-            for _ in range(cfg.group_size)
-        ]
+        # Derive sampling seeds independently of task scheduling and instance RNG.
+        seeds = np.random.SeedSequence([cfg.seed, epoch, index]).generate_state(cfg.group_size)
+        tasks.append((index, instance, seeds.tolist()))
+
+    groups = [None] * len(tasks)
+    for index, group in tqdm(collect(epoch, tasks), total=len(tasks), desc="Collecting groups"):
+        groups[index] = group
+
+    # Restore task order before computing rewards and shuffling minibatches.
+    rollouts, deviations = [], []
+    for group in groups:
         for rollout in group:
             rollout.reward = float(reward_fn(rollout))
         deviations.append(compute_advantages(group))
@@ -70,9 +81,11 @@ def collect_epoch(cfg, model, generate, reward_fn, rng):
         metrics[key + "_over_lb"] = mean(ratios) if ratios else None
     return graphs, metrics
 
-
-def update_policy(cfg, model, ref_model, optimizer, graphs):
-    loader = DataLoader(graphs, batch_size=cfg.batch_size, shuffle=True)
+# update_epochs : 1エポックあたりの更新回数
+def update_policy(cfg, model, ref_model, optimizer, graphs, shuffle_rng):
+    loader = DataLoader(
+        graphs, batch_size=cfg.batch_size, shuffle=True, generator=shuffle_rng
+    )
     totals = {}
     decisions = 0
     grad_norms = []
@@ -101,6 +114,8 @@ def update_policy(cfg, model, ref_model, optimizer, graphs):
 
 @hydra.main(version_base=None, config_path="conf", config_name="train_grpo")
 def main(cfg):
+    if cfg.n_jobs < 1 or cfg.num_threads < 1:
+        raise ValueError("n_jobs and num_threads must be positive")
     if cfg.group_size < 2:
         raise ValueError("GRPO requires group_size >= 2")
     if min(cfg.num_epochs, cfg.instances_per_epoch, cfg.update_epochs,
@@ -109,6 +124,7 @@ def main(cfg):
 
     set_global_seeds(cfg.seed)
     rng = np.random.default_rng(cfg.seed)
+    shuffle_rng = torch.Generator().manual_seed(cfg.seed)
     output = Path(HydraConfig.get().runtime.output_dir)
     model = GNNPlanner.reconstruct(to_absolute_path(cfg.checkpoint)).to(cfg.device).eval()
     if cfg.grid_config.obs_radius != model.obs_radius:
@@ -119,13 +135,19 @@ def main(cfg):
     generate = instantiate(cfg.grid_config)
     logger.info(f"Reward={cfg.reward._target_}, output={output}")
 
-    with start_tracking(cfg, output) as run, (output / "metrics.csv").open("w", newline="") as f:
+    jobs = min(cfg.n_jobs, cfg.instances_per_epoch) if cfg.rollout_device == "cpu" else 1
+    logger.info(f"Rollouts on {cfg.rollout_device} ({jobs} workers), updates on {cfg.device}")
+    with (
+        start_tracking(cfg, output) as run,
+        rollout_collector(cfg, model) as collect,
+        (output / "metrics.csv").open("w", newline="") as f,
+    ):
         for epoch in range(1, cfg.num_epochs + 1):
             start = time.perf_counter()
-            graphs, metrics = collect_epoch(cfg, model, generate, reward_fn, rng)
+            graphs, metrics = collect_epoch(cfg, collect, generate, reward_fn, rng, epoch)
             update_start = time.perf_counter()
             metrics["rollout_time"] = update_start - start
-            metrics.update(update_policy(cfg, model, ref_model, optimizer, graphs))
+            metrics.update(update_policy(cfg, model, ref_model, optimizer, graphs, shuffle_rng))
             metrics["update_time"] = time.perf_counter() - update_start
             del graphs
             model.save(output / "last.pt")

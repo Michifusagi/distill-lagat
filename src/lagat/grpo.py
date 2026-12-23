@@ -35,7 +35,7 @@ def get_legal_action_mask(grid, positions, moves):
     legal[legal] = grid[x[legal], y[legal]] == 0
     return torch.from_numpy(legal)
 
-
+# 各エージェントの行動の対数尤度
 def compute_pl_log_prob(logits, prefixes, legal_mask):
     """Log likelihood per agent of the examined ranking, right-padded with -1."""
     # prefixesは各エージェントの行動の優先順位、検討されなかったものは-1
@@ -52,7 +52,7 @@ def compute_pl_log_prob(logits, prefixes, legal_mask):
         remaining = remaining.scatter(1, index, False)
     return result
 
-
+# group : 同じインスタンスの複数のロールアウト
 def compute_advantages(group: list[Rollout]) -> float:
     """Set one advantage per trajectory and return the group's reward std."""
     rewards = np.asarray([r.reward for r in group], dtype=float)
@@ -63,7 +63,7 @@ def compute_advantages(group: list[Rollout]) -> float:
         rollout.advantage = float(value)
     return std
 
-
+# １回分のrollout
 @torch.no_grad()
 def collect_rollout(model, grid_config, device="cpu") -> Rollout:
     """Reset the same seeded instance for each sample, without resetting torch RNG."""

@@ -6,7 +6,10 @@ defaults:
 seed: 42
 project: distill-lagat-grpo
 wandb: false
-device: cpu
+device: cpu  # policy updates
+rollout_device: cpu  # non-CPU rollouts run serially
+n_jobs: 10  # maximum number of concurrent groups
+num_threads: 1  # CPU threads per rollout worker
 checkpoint: assets/pretrained/loss_best.pt
 num_epochs: 100
 instances_per_epoch: 25
