@@ -26,7 +26,7 @@ class CSPIBT:
         self.occupied_now = np.full(grid.shape, self.NIL, dtype=int)
         self.occupied_nxt = np.full(grid.shape, self.NIL, dtype=int)
 
-    def funcPIBT(self, Q_from, Q_to, i, actions, action_order):
+    def funcPIBT(self, Q_from, Q_to, i, actions, action_order, prefixes=None):
         for action in action_order[i]:
             dx, dy = self.moves[action]
             v = (Q_from[i][0] + dx, Q_from[i][1] + dy)
@@ -39,6 +39,10 @@ class CSPIBT:
 
             if self.grid[v] == 1:
                 continue
+
+            # Record legal candidates even when PIBT later rejects them.
+            if prefixes is not None:
+                prefixes[i].append(int(action))
 
             # avoid vertex collision
             if self.occupied_nxt[v] != self.NIL:
@@ -59,7 +63,7 @@ class CSPIBT:
             if (
                 j != self.NIL
                 and (Q_to[j] == self.NIL_COORD)
-                and (not self.funcPIBT(Q_from, Q_to, j, actions, action_order))
+                and not self.funcPIBT(Q_from, Q_to, j, actions, action_order, prefixes)
             ):
                 continue
 
@@ -71,9 +75,11 @@ class CSPIBT:
         self.occupied_nxt[Q_from[i]] = i
         return False
 
-    def step(self, positions, priorities, action_order):
+    def step(self, positions, priorities, action_order, *, return_prefixes=False):
+        """Return actions, optionally paired with each agent's examined legal actions."""
         N = len(positions)
         actions = [None] * N
+        prefixes = [[] for _ in range(N)] if return_prefixes else None
         Q_from = positions
         Q_to = []
         for i, v in enumerate(Q_from):
@@ -84,11 +90,13 @@ class CSPIBT:
         A = sorted(list(range(N)), key=lambda i: priorities[i], reverse=True)
         for i in A:
             if Q_to[i] == self.NIL_COORD:
-                self.funcPIBT(Q_from, Q_to, i, actions, action_order)
+                self.funcPIBT(Q_from, Q_to, i, actions, action_order, prefixes)
 
         # cleanup
         for q_from, q_to in zip(Q_from, Q_to):
             self.occupied_now[q_from] = self.NIL
             self.occupied_nxt[q_to] = self.NIL
 
+        if return_prefixes:
+            return actions, prefixes
         return actions

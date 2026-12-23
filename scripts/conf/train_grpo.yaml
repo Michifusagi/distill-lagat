@@ -1,0 +1,27 @@
+defaults:
+  - grid_config: dense_maze
+  - reward: makespan
+  - _self_
+
+seed: 42
+device: cpu
+checkpoint: assets/pretrained/loss_best.pt
+num_epochs: 100
+instances_per_epoch: 25
+group_size: 4
+update_epochs: 3
+batch_size: 32  # timestep graphs per minibatch
+lr: 1.0e-6
+max_grad_norm: 0.5
+loss:
+  clip_eps: 0.2
+  beta: 0.01
+  alpha: 0.001
+
+grid_config:
+  cands_num_agents: [48, 64, 80]
+  max_episode_steps: 128
+
+hydra:
+  run:
+    dir: outputs/train_grpo/${now:%Y-%m-%d_%H-%M-%S-%f}

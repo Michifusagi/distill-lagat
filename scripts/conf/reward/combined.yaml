@@ -1,0 +1,4 @@
+_target_: lagat.rewards.combined_reward
+_partial_: true
+eta: 0.5
+soc_weight: 0.5

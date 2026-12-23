@@ -1,0 +1,3 @@
+_target_: lagat.rewards.makespan_reward
+_partial_: true
+eta: 0.5
