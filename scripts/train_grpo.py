@@ -2,6 +2,8 @@
 
 import copy
 import csv
+import time
+from contextlib import nullcontext
 from pathlib import Path
 from statistics import mean
 
@@ -11,12 +13,27 @@ import torch
 from hydra.core.hydra_config import HydraConfig
 from hydra.utils import instantiate, to_absolute_path
 from loguru import logger
+from omegaconf import OmegaConf
 from torch_geometric.loader import DataLoader
 from tqdm import trange
 
 from lagat.grpo import collect_rollout, compute_advantages, compute_grpo_loss
 from lagat.model import GNNPlanner
 from lagat.utils import set_global_seeds
+
+
+def start_tracking(cfg, output):
+    if not cfg.wandb:
+        return nullcontext()
+
+    import wandb
+
+    return wandb.init(
+        project=cfg.project,
+        dir=str(output),
+        name=f"{cfg.reward._target_.split('.')[-1]}-{output.name}",
+        config=OmegaConf.to_container(cfg, resolve=True),
+    )
 
 
 def collect_epoch(cfg, model, generate, reward_fn, rng):
@@ -56,20 +73,30 @@ def collect_epoch(cfg, model, generate, reward_fn, rng):
 
 def update_policy(cfg, model, ref_model, optimizer, graphs):
     loader = DataLoader(graphs, batch_size=cfg.batch_size, shuffle=True)
-    losses = []
+    totals = {}
+    decisions = 0
+    grad_norms = []
     # Keep inference behavior identical to collection while enabling gradients.
     model.eval()
     for _ in range(cfg.update_epochs):
         for batch in loader:
             optimizer.zero_grad(set_to_none=True)
-            loss = compute_grpo_loss(model, ref_model, batch.to(cfg.device), **cfg.loss)
+            loss, metrics = compute_grpo_loss(
+                model, ref_model, batch.to(cfg.device), return_metrics=True, **cfg.loss
+            )
             loss.backward()
-            torch.nn.utils.clip_grad_norm_(
+            grad_norm = torch.nn.utils.clip_grad_norm_(
                 model.parameters(), cfg.max_grad_norm, error_if_nonfinite=True
             )
             optimizer.step()
-            losses.append(loss.detach())
-    return torch.stack(losses).mean().item()
+            # Each graph contains one decision per agent, with varying agent counts.
+            decisions += batch.num_nodes
+            for key, value in metrics.items():
+                totals[key] = totals.get(key, 0) + value * batch.num_nodes
+            grad_norms.append(grad_norm.detach())
+    averages = {key: (total / decisions).item() for key, total in totals.items()}
+    averages["grad_norm"] = torch.stack(grad_norms).mean().item()
+    return averages
 
 
 @hydra.main(version_base=None, config_path="conf", config_name="train_grpo")
@@ -92,19 +119,25 @@ def main(cfg):
     generate = instantiate(cfg.grid_config)
     logger.info(f"Reward={cfg.reward._target_}, output={output}")
 
-    with (output / "metrics.csv").open("w", newline="") as f:
+    with start_tracking(cfg, output) as run, (output / "metrics.csv").open("w", newline="") as f:
         for epoch in range(1, cfg.num_epochs + 1):
+            start = time.perf_counter()
             graphs, metrics = collect_epoch(cfg, model, generate, reward_fn, rng)
-            loss = update_policy(cfg, model, ref_model, optimizer, graphs)
+            update_start = time.perf_counter()
+            metrics["rollout_time"] = update_start - start
+            metrics.update(update_policy(cfg, model, ref_model, optimizer, graphs))
+            metrics["update_time"] = time.perf_counter() - update_start
             del graphs
             model.save(output / "last.pt")
-            row = {"epoch": epoch, **metrics, "loss": loss}
+            row = {"epoch": epoch, **metrics}
             if epoch == 1:
                 writer = csv.DictWriter(f, fieldnames=list(row))
                 writer.writeheader()
             writer.writerow(row)
             f.flush()
             logger.info(row)
+            if run is not None:
+                run.log(row, step=epoch)
 
 
 if __name__ == "__main__":

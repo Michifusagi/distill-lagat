@@ -4,6 +4,8 @@ defaults:
   - _self_
 
 seed: 42
+project: distill-lagat-grpo
+wandb: false
 device: cpu
 checkpoint: assets/pretrained/loss_best.pt
 num_epochs: 100

@@ -38,6 +38,7 @@ def get_legal_action_mask(grid, positions, moves):
 
 def compute_pl_log_prob(logits, prefixes, legal_mask):
     """Log likelihood per agent of the examined ranking, right-padded with -1."""
+    # prefixesは各エージェントの行動の優先順位、検討されなかったものは-1
     remaining = legal_mask
     result = logits.new_zeros(logits.size(0))
     for action in prefixes.unbind(dim=1):
@@ -124,7 +125,7 @@ def collect_rollout(model, grid_config, device="cpu") -> Rollout:
         env.close()
 
 
-def compute_grpo_loss(model, ref_model, batch, clip_eps, beta, alpha):
+def compute_grpo_loss(model, ref_model, batch, clip_eps, beta, alpha, *, return_metrics=False):
     """Clip the prefix ratio, regularize the legal single-action distribution."""
     logits = model(batch)
     legal = batch.legal_mask
@@ -139,4 +140,13 @@ def compute_grpo_loss(model, ref_model, batch, clip_eps, beta, alpha):
     current = Categorical(logits=logits.masked_fill(~legal, -torch.inf))
     kl = kl_divergence(ref, current).mean()
     entropy = current.entropy().mean()
-    return policy + beta * kl - alpha * entropy
+    loss = policy + beta * kl - alpha * entropy
+    if not return_metrics:
+        return loss
+    return loss, {
+        "loss": loss.detach(),
+        "policy_loss": policy.detach(),
+        "kl_divergence": kl.detach(),
+        "entropy": entropy.detach(),
+        "clip_fraction": (ratio != clipped).float().mean(),
+    }
